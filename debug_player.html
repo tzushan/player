@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>音訊除錯播放器</title>
+    <style>
+        :root { --primary: #1db954; --bg: #2c3e50; --card: #1e1e1e; }
+        body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; background: var(--bg); color: white; margin: 0; }
+        .player-card { background: var(--card); padding: 30px; border-radius: 20px; box-shadow: 0 15px 40px rgba(0,0,0,0.5); width: 350px; text-align: center; border: 1px solid #444; }
+        
+        /* 狀態顯示區 - 診斷重點 */
+        #status-msg { 
+            background: #000; padding: 10px; border-radius: 8px; 
+            font-size: 13px; color: #ffca28; margin: 15px 0; 
+            min-height: 1.5em; border: 1px dashed #555;
+        }
+
+        .album-art { width: 100px; height: 100px; background: #333; margin: 0 auto 15px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 40px; border: 3px solid var(--primary); }
+        input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+        .time-box { display: flex; justify-content: space-between; font-size: 12px; color: #aaa; margin-bottom: 20px; }
+        .controls { display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: 20px; }
+        .btn { background: #333; border: none; color: white; cursor: pointer; border-radius: 50%; transition: 0.2s; width: 45px; height: 45px; font-size: 18px; }
+        .play-btn { width: 60px; height: 60px; background: var(--primary); color: black; font-size: 24px; }
+        .hint { font-size: 11px; color: #666; margin-top: 15px; text-align: left; background: #252525; padding: 8px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="player-card">
+    <div class="album-art">🎵</div>
+    <h3 style="margin:0;">music.mp3</h3>
+    
+    <div id="status-msg">初始化中...</div>
+
+    <audio id="myAudio" src="music.mp3" preload="metadata"></audio>
+
+    <input type="range" id="progressRange" value="0" step="0.1">
+    <div class="time-box">
+        <span id="curTime">0:00</span>
+        <span id="durTime">0:00</span>
+    </div>
+
+    <div class="controls">
+        <button class="btn" id="prevBtn">⏮</button>
+        <button class="btn play-btn" id="ctrlBtn">▶</button>
+        <button class="btn" id="nextBtn">⏭</button>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:10px; opacity:0.8;">
+        <span>🔈</span>
+        <input type="range" id="volumeRange" value="70" min="0" max="100">
+    </div>
+
+    <div class="hint">
+        • 空白鍵：播放/暫停<br>
+        • 左右鍵：快轉 (長按溫和加速)<br>
+        • F12：查看瀏覽器後台錯誤訊息
+    </div>
+</div>
+
+<script>
+    const audio = document.getElementById('myAudio');
+    const ctrlBtn = document.getElementById('ctrlBtn');
+    const progRange = document.getElementById('progressRange');
+    const statusMsg = document.getElementById('status-msg');
+
+    let holdTimer = null;
+    let speedMult = 1;
+
+    // --- 【核心診斷邏輯】 ---
+    // 監聽載入失敗
+    audio.addEventListener('error', function() {
+        const error = audio.error;
+        let message = '';
+        switch (error.code) {
+            case 1: message = '❌ 錯誤 1: 下載被中止'; break;
+            case 2: message = '❌ 錯誤 2: 網路問題 (Network Error)'; break;
+            case 3: message = '❌ 錯誤 3: 格式不支援或損壞 (Decode Error)'; break;
+            case 4: message = '❌ 錯誤 4: 找不到檔案 (404 Not Found)'; break;
+            default: message = '❌ 未知錯誤';
+        }
+        statusMsg.textContent = message;
+        statusMsg.style.color = "#ff4d4d";
+        console.log("Audio Error Code:", error.code);
+    });
+
+    // 監聽載入成功
+    audio.addEventListener('canplay', function() {
+        statusMsg.textContent = "✅ 已成功連線 music.mp3！";
+        statusMsg.style.color = "#1db954";
+        progRange.max = audio.duration;
+        document.getElementById('durTime').textContent = formatTime(audio.duration);
+    });
+
+    // 監聽載入卡住 (等待中)
+    audio.addEventListener('waiting', function() {
+        statusMsg.textContent = "⏳ 檔案讀取中，請稍候...";
+    });
+
+    // --- 【播放控制邏輯】 ---
+    function togglePlay() {
+        if (audio.paused) {
+            audio.play().then(() => {
+                ctrlBtn.textContent = '⏸';
+            }).catch(e => {
+                statusMsg.textContent = "⚠️ 瀏覽器攔截：請點擊頁面後再按播放";
+                console.error(e);
+            });
+        } else {
+            audio.pause();
+            ctrlBtn.textContent = '▶';
+        }
+    }
+
+    function formatTime(s) {
+        if (isNaN(s)) return "0:00";
+        const m = Math.floor(s / 60);
+        const sec = Math.floor(s % 60);
+        return m + ":" + (sec < 10 ? "0" + sec : sec);
+    }
+
+    audio.ontimeupdate = () => {
+        if (!progRange.dragging) {
+            progRange.value = audio.currentTime;
+            document.getElementById('curTime').textContent = formatTime(audio.currentTime);
+        }
+    };
+
+    progRange.oninput = () => progRange.dragging = true;
+    progRange.onchange = () => { audio.currentTime = progRange.value; progRange.dragging = false; };
+
+    // --- 【鍵盤與長按加速】 ---
+    function startSeeking(dir) {
+        if (holdTimer) return;
+        audio.currentTime += dir;
+        speedMult = 1;
+        holdTimer = setInterval(() => {
+            if (speedMult < 2.5) speedMult += 0.03; 
+            audio.currentTime += (dir * 0.1 * speedMult);
+        }, 150);
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+        if (e.repeat) return;
+        if (e.code === "ArrowRight") startSeeking(5);
+        if (e.code === "ArrowLeft") startSeeking(-5);
+    });
+
+    window.addEventListener('keyup', (e) => {
+        if (e.code === "ArrowRight" || e.code === "ArrowLeft") {
+            clearInterval(holdTimer); holdTimer = null;
+        }
+    });
+
+    // 按鈕事件
+    ctrlBtn.onclick = togglePlay;
+    document.getElementById('nextBtn').onclick = () => audio.currentTime += 5;
+    document.getElementById('prevBtn').onclick = () => audio.currentTime -= 5;
+    document.getElementById('volumeRange').oninput = (e) => audio.volume = e.target.value / 100;
+</script>
+
+</body>
+</html>
